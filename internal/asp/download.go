@@ -154,7 +154,7 @@ func downloadWithBudget(ctx context.Context, raw, dir string, budget downloadBud
 	// A random suffix prevents replacing existing OTA archives of the same release.
 	name := safeOTAName(path.Base(u.Path))
 	final := filepath.Join(dir, "asp-installer-ota-"+nonce()+"-"+name)
-	if e = unix.Renameat2(unix.AT_FDCWD, p, unix.AT_FDCWD, final, unix.RENAME_NOREPLACE); e != nil {
+	if e = RenameNoReplace(p, final); e != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("retain downloaded OTA: %w", e)
 	}

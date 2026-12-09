@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 // OTA archives are separate from extracted files and SHA256SUMS. Keeping them
@@ -98,7 +96,7 @@ func saveOTAArchive(ctx context.Context, result cacheResult, src string, downloa
 	if _, e = checkArchive(ctx, src, result.Metadata.SourceSHA256); e != nil {
 		return "", e
 	}
-	if e = unix.Renameat2(unix.AT_FDCWD, src, unix.AT_FDCWD, dest, unix.RENAME_NOREPLACE); e != nil {
+	if e = RenameNoReplace(src, dest); e != nil {
 		return "", e
 	}
 	if e = fsyncDir(dir); e != nil {

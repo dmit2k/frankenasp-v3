@@ -274,7 +274,7 @@ func archiveBackup(root string, m *progressMeter) (string, error) {
 		return "", writeErr
 	}
 	final := filepath.Join(archiveDir, fmt.Sprintf("external-asp-%s.tar.gz", generationID()))
-	if e = unix.Renameat2(unix.AT_FDCWD, temporary, unix.AT_FDCWD, final, unix.RENAME_NOREPLACE); e != nil {
+	if e = asp.RenameNoReplace(temporary, final); e != nil {
 		return "", e
 	}
 	if e = asp.FsyncDir(archiveDir); e != nil {
@@ -437,7 +437,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				return e
 			}
 			m.Phase("Atomically exchanging new and previous runtime")
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_EXCHANGE); e != nil {
+			if e = asp.RenameExchange(stage, destination); e != nil {
 				return e
 			}
 			cleanup = false // stage is now the old runtime; never delete after an exchange
@@ -445,7 +445,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				return e
 			}
 			gen := filepath.Join(parentPath(), generationPrefix+generationID())
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, gen, unix.RENAME_NOREPLACE); e != nil {
+			if e = asp.RenameNoReplace(stage, gen); e != nil {
 				return fmt.Errorf("new runtime installed, previous retained at %s; generation rename: %w", stage, e)
 			}
 			result["previous_generation"] = filepath.Base(gen)
@@ -462,7 +462,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				return e
 			}
 			m.Phase("Atomically publishing first installation")
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_NOREPLACE); e != nil {
+			if e = asp.RenameNoReplace(stage, destination); e != nil {
 				return e
 			}
 			cleanup = false

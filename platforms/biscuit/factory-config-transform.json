@@ -1,0 +1,7 @@
+{
+  "schema": "ASP1-FACTORY-ENABLE-BOOLEAN-V1",
+  "path": "vendor/etc/audio-algorithms/asp.cfg",
+  "selector": ["Pipelines", "Speaker", "Passthrough"],
+  "before_sha256": "3e31a7953ddfdbdb60ff4ca124576e89d5ed1fd86d82e9d3901a7b8bad65ac65",
+  "after_sha256": "0fdaff7f7f670a689465edb00c7f34d68daecbd2dfb5867a8d9d788f2a7531b7"
+}

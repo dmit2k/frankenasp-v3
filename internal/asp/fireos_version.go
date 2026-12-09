@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/dmit2k/frankenasp-v3/platforms"
 )
 
@@ -222,7 +220,7 @@ func migrateCacheNames(base string, m *progressMeter) error {
 			}
 		}
 		if newPath != oldPath {
-			if e = unix.Renameat2(unix.AT_FDCWD, oldPath, unix.AT_FDCWD, newPath, unix.RENAME_NOREPLACE); e != nil {
+			if e = RenameNoReplace(oldPath, newPath); e != nil {
 				return e
 			}
 			if e = fsyncDir(base); e != nil {
@@ -230,7 +228,7 @@ func migrateCacheNames(base string, m *progressMeter) error {
 			}
 		}
 		if hasOTA && originalOTA != newOTA {
-			if e = unix.Renameat2(unix.AT_FDCWD, originalOTA, unix.AT_FDCWD, newOTA, unix.RENAME_NOREPLACE); e != nil {
+			if e = RenameNoReplace(originalOTA, newOTA); e != nil {
 				return e
 			}
 			if e = fsyncDir(otaArchiveDir(base)); e != nil {

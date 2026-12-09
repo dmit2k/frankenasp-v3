@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
 )
 
 func uninstallAll(purgeBackups, restart bool, m *progressMeter) (map[string]any, error) {
@@ -41,7 +40,7 @@ func uninstallAll(purgeBackups, restart bool, m *progressMeter) (map[string]any,
 				return errors.New("unsafe generation path")
 			}
 			trash := filepath.Join(parentPath(), ".external-asp-uninstall-v3-"+generationID())
-			if e = unix.Renameat2(unix.AT_FDCWD, r, unix.AT_FDCWD, trash, unix.RENAME_NOREPLACE); e != nil {
+			if e = asp.RenameNoReplace(r, trash); e != nil {
 				return e
 			}
 			if e = asp.FsyncDir(parentPath()); e != nil {
@@ -120,14 +119,14 @@ func rollbackGeneration(generation string, restart bool, m *progressMeter) (map[
 		}
 		result["backup"] = backup
 		m.Phase("Atomically exchanging installed runtime with saved generation")
-		if e = unix.Renameat2(unix.AT_FDCWD, gen, unix.AT_FDCWD, destination, unix.RENAME_EXCHANGE); e != nil {
+		if e = asp.RenameExchange(gen, destination); e != nil {
 			return e
 		}
 		if e = asp.FsyncDir(parentPath()); e != nil {
 			return e
 		}
 		newGen := filepath.Join(parentPath(), generationPrefix+generationID())
-		if e = unix.Renameat2(unix.AT_FDCWD, gen, unix.AT_FDCWD, newGen, unix.RENAME_NOREPLACE); e != nil {
+		if e = asp.RenameNoReplace(gen, newGen); e != nil {
 			return fmt.Errorf("rollback exchanged, replaced runtime left at %s: %w", gen, e)
 		}
 		result["saved_replaced_generation"] = filepath.Base(newGen)

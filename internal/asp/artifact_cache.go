@@ -569,8 +569,8 @@ func publishCache(base string, meta cacheMetadata, items map[string][]byte, refr
 	if e != nil {
 		return cacheResult{}, e
 	}
-	if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_NOREPLACE); errors.Is(e, unix.EEXIST) && refresh {
-		if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_EXCHANGE); e == nil {
+	if e = RenameNoReplace(stage, destination); errors.Is(e, unix.EEXIST) && refresh {
+		if e = RenameExchange(stage, destination); e == nil {
 			// Previous cache is now under the stage name; current command holds the cache lock.
 			if er := os.RemoveAll(stage); er != nil {
 				return cacheResult{}, er

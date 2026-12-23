@@ -73,6 +73,14 @@ static int32_t mock_sync(void *p,int32_t status) {
  return fault("ref") ? -1 : 0;
 }
 
+static int32_t mock_command(void *p,int32_t command,uint32_t size,const void *in,uint32_t *out_size,void *out) {
+ int32_t value=-1;
+ if(p || size!=sizeof(value) || !in || out_size || out || !asr_live) flag("command arguments");
+ else memcpy(&value,in,sizeof(value));
+ fprintf(stderr,"mock: command %d=%d at asr=%u\n",command,value,asr_n);
+ return fault("command") || (fault("command-once") && !asr_n) || (fault("command-stop") && value==0) ? -38 : 0;
+}
+
 static int32_t speaker_process(const int16_t *in,uint32_t *ni,uint32_t *no) {
  if(*ni!=BISCUIT_SPK_FRAMES || *no!=BISCUIT_SPK_FRAMES) flag("speaker request");
  if(sequence()) {
@@ -152,6 +160,7 @@ int asp_vendor_load(factory_abi *v) {
  v->deinit=mock_deinit;
  v->set_device=mock_device;
  v->ref_sync=mock_sync;
+ v->command=fault("no-command") ? NULL : mock_command;
  return 0;
 }
 

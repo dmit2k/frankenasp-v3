@@ -19,6 +19,8 @@ typedef struct {
  void (*deinit)(void);
  int32_t (*set_device)(void*,uint32_t);
  int32_t (*ref_sync)(void*,int32_t);
+ /* Optional: NULL when the library does not export it. */
+ int32_t (*command)(void*,int32_t,uint32_t,const void*,uint32_t*,void*);
 } factory_abi;
 typedef struct {
  factory_abi abi;
@@ -35,5 +37,6 @@ int asp_vendor_load(factory_abi*);
 void asp_vendor_unload(void);
 int factory_open(factory_adapter*,const factory_abi*);
 int factory_process(factory_adapter*,const uint8_t raw[BISCUIT_QUANTUM*BISCUIT_IN_STRIDE],int16_t out[BISCUIT_QUANTUM]);
+int factory_command(factory_adapter*,int32_t command,int32_t value);
 int factory_close(factory_adapter*);
 #endif

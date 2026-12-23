@@ -2,6 +2,7 @@
 import hashlib
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -56,7 +57,7 @@ def level_block(mic):
 
 def case(desc, blocks=(), fault=None, sequence=False, env_extra=None):
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('ASP1_TEST_', 'BISCUIT_ASP_'))}
+           if not k.startswith(('ASP1_TEST_', 'BISCUIT_ASP_', 'TECHO5_ASP_'))}
     if sequence:
         env['ASP1_TEST_SEQUENCE'] = '1'
     if fault:
@@ -177,4 +178,68 @@ must(rc != 0 and out == b'\xa5', 'truncated PCM is terminal after READY')
 rc, out, err = case(good)
 must(rc == 0 and out == b'\xa5' and 'destroy=2 deinit=1 unload=1' in err, 'clean EOF right after READY')
 
-print('BISCUIT RUNTIME PASS: packetization, capture delay, reference interpolation, geometry, setup and frame-count faults, cleanup')
+# TECHO5's state header: READY 0xa6 is the opt-in, then four bytes come before each exchange's PCM.
+OFFER = {'TECHO5_ASP_STATE': '1'}
+SPEAKER, TURN, LISTENING, REPLYING = 1, 2, 4, 8
+
+
+def commands(err):
+    return [tuple(map(int, m)) for m in re.findall(r'mock: command (-?\d+)=(-?\d+) at asr=(\d+)', err)]
+
+
+def with_state(flags, reserved=0):
+    return [P('<HH', f, reserved) + sequence_block(i) for i, f in enumerate(flags)]
+
+
+n = 20
+blocks = [sequence_block(i) for i in range(n)]
+plain = case(good, blocks, sequence=True)
+must(plain[0] == 0 and plain[1][0] == 0xa5 and not commands(plain[2]) and 'device state enabled' not in plain[2], 'no offer: READY 0xa5 and no commands')
+for value in ('0', '', '11'):
+    rc, out, err = case(good, blocks, sequence=True, env_extra={'TECHO5_ASP_STATE': value})
+    must((rc, out) == plain[:2] and not commands(err), f'TECHO5_ASP_STATE={value!r} is no offer')
+rc, out, err = case(good, blocks, fault='no-command', sequence=True, env_extra=OFFER)
+must((rc, out) == plain[:2], 'a library without asp_command keeps READY 0xa5')
+
+flags = [0, TURN | LISTENING, TURN | LISTENING, TURN, TURN | REPLYING | SPEAKER, SPEAKER] + [0] * (n - 6)
+rc, out, err = case(good, with_state(flags), sequence=True, env_extra=OFFER)
+must(rc == 0 and out[0] == 0xa6 and out[1:] == plain[1][1:] and 'device state enabled' in err, 'state changes no sample and negotiation is logged')
+must('violation=0' in err, 'command arguments and factory call order')
+want = [(146, 1, 2), (146, 0, 7)]
+must(commands(err) == want, f'one command per change, before its exchange: {commands(err)}')
+
+rc, out, err = case(good, with_state([LISTENING, TURN | REPLYING, 0]), sequence=True, env_extra=OFFER)
+want = [(146, 1, 0), (146, 0, 2)]
+must(rc == 0 and commands(err) == want, 'listening ends before the reply starts')
+
+rc, out, err = case(good, with_state([0xfff0 | TURN] * n, reserved=0xffff), sequence=True, env_extra=OFFER)
+must(rc == 0 and out[1:] == plain[1][1:] and not commands(err), 'unknown flags and reserved bytes are ignored')
+
+rc, out, err = case(good, with_state([LISTENING] * n), fault='command', sequence=True, env_extra=OFFER)
+must(rc != 0 and out == b'\xa6' + plain[1][1:1+2*640], 'three failed commands end the session before the third PCM response')
+must(len(commands(err)) == 3 and err.count('ending uncertain DSP session') == 1, 'three failures cause TECHO5 fallback')
+# A successful start followed by three failed stops must never leave the helper
+# running with listening potentially enabled.
+rc, out, err = case(good, with_state([LISTENING, LISTENING] + [0] * (n - 2)),
+                    fault='command-stop', sequence=True, env_extra=OFFER)
+must(rc != 0 and len(out) == 1 + 4*640, 'persistent failure to stop ends the session')
+must([c[:2] for c in commands(err)] == [(146, 1), (146, 0), (146, 0), (146, 0)],
+     'stop failure retries only three times')
+must('destroy=2 deinit=1 unload=1' in err, 'failed state command releases factory state')
+# If a failed start has unknown side effects and the requested state reverses,
+# the next exchange must explicitly assert zero rather than assume it is off.
+rc, out, err = case(good, with_state([LISTENING, 0, 0]),
+                    fault='command-once', sequence=True, env_extra=OFFER)
+must(rc == 0 and commands(err) == [(146, 1, 0), (146, 0, 2)], 'reversal after failed start reasserts inactive state')
+rc, out, err = case(good, with_state([LISTENING, LISTENING, LISTENING, 0]), fault='command-once', sequence=True,
+                    env_extra=OFFER)
+must(rc == 0 and commands(err) == [(146, 1, 0), (146, 1, 2), (146, 0, 7)], 'a failed change is sent again')
+
+rc, out, err = case(good, env_extra=OFFER)
+must(rc == 0 and out == b'\xa6' and 'destroy=2 deinit=1 unload=1' in err, 'clean EOF before a header')
+for tail, text in ((P('<H', LISTENING), 'truncated state header'), (P('<HH', LISTENING, 0), 'truncated input PCM'),
+                   (P('<HH', LISTENING, 0) + sequence_block(0)[:111], 'truncated input PCM')):
+    rc, out, err = case(good, [tail], env_extra=OFFER)
+    must(rc != 0 and out == b'\xa6' and text in err and not commands(err), f'{text} is terminal: {len(tail)} bytes')
+
+print('BISCUIT RUNTIME PASS: packetization, capture delay, reference interpolation, geometry, setup and frame-count faults, cleanup, device state')

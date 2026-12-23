@@ -11,7 +11,7 @@ flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -fno-builtin -fno-stack-pro
  -fno-strict-aliasing -fPIC -ffreestanding -march=armv7-a -marm -mfpu=neon -mfloat-abi=softfp
  -nostdinc -I"$ROOT/src" -I"$ROOT/../rook/src" -DASP_BIONIC ${EXTRA_CFLAGS:-})
 objects=()
-for f in descriptor io runtime factory child bionic_entry; do
+for f in descriptor io runtime factory state child bionic_entry; do
  "$BIONIC_CC" "${flags[@]}" -c "$ROOT/src/$f.c" -o "$OUT_DIR/objects/$f.o"
  objects+=("$OUT_DIR/objects/$f.o")
 done

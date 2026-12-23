@@ -87,6 +87,10 @@ int asp_vendor_load(factory_abi *v) {
     bind_one("asp_set_ext_ref_sync_status",&v->ref_sync)) {
   asp_vendor_unload();memset(v,0,sizeof(*v));return -1;
  }
+#ifndef BISCUIT_UNPINNED
+ void *command=dlsym(library,"asp_command");
+ memcpy(&v->command,&command,sizeof(command));
+#endif
  return 0;
 }
 
@@ -139,6 +143,15 @@ int factory_open(factory_adapter *a,const factory_abi *v) {
  return 0;
 failed:
  a->terminal=1;(void)factory_close(a);return -1;
+}
+
+/* Call it from the thread that processes. No pipeline handle, as in the library's own LIPC handler. */
+int factory_command(factory_adapter *a,int32_t command,int32_t value) {
+ if(!a || a->terminal || a->closed || !a->abi.command) return -1;
+ if(a->abi.command(NULL,command,sizeof(value),&value,NULL,NULL)) {
+  report("biscuit: asp_command ");report_u32((uint32_t)command);report(" failed\n");return -1;
+ }
+ return 0;
 }
 
 static int16_t ref_sample(const uint8_t *frame,unsigned offset) {

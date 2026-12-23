@@ -11,6 +11,7 @@
 #define ASP_CHANNEL_BYTES 8u
 #define ASP_MAX_DESCRIPTOR (ASP_HEADER_BYTES + 255u * ASP_BUFFER_BYTES + 255u * ASP_CHANNEL_BYTES)
 #define ASP_READY_BYTE 0xa5u
+#define ASP_READY_STATE_BYTE 0xa6u
 #define ASP_OUTPUT_BYTES 640u
 typedef struct {
  uint32_t offset, length, sample_rate, frames, stride;

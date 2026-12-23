@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include "alias_policy.h"
 #include "fd_policy.h"
+#include "state_env.h"
 
 #if !defined(__linux__) || !defined(__arm__) || defined(__aarch64__)
 #error "Build this launcher for native Linux ARM32, never Bionic or ARM64"
@@ -375,6 +376,7 @@ int main(int argc, char **argv)
         "LANG=C", "LC_ALL=C", "PATH=/system/bin",
         "LD_LIBRARY_PATH=/system/lib:/vendor/lib",
         "LD_PRELOAD=/factory/nobinder.so",
+        asp_state_env(getenv("TECHO5_ASP_STATE")),
         NULL
     };
     execveat(child, "", child_argv, child_env, AT_EMPTY_PATH);

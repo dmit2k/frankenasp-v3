@@ -33,6 +33,24 @@ The ASR path itself uses four of the seven microphones (`AFE.cfg` "ASR MicChanne
 
 The helper sends factory ASR samples unchanged, low-bit metadata included. Before loading the factory library, the child checks the hashes of `libasp.so` and of the deployed (transformed) `asp.cfg`; with the original `asp.cfg` it fails before READY.
 
+## Device state (TECHO5 v1.6.86 / Dot v1.0.113 and later)
+
+TECHO5 can tell a helper what the device is doing ([External ASP](https://github.com/HuskerMinion/techo5/blob/main/docs/external-asp.md), "Knowing what the device is doing"). It starts the helper with `TECHO5_ASP_STATE=1`; a helper that answers READY with `0xA6` instead of `0xA5` then gets a 4-byte header before each exchange's PCM.
+
+- The launcher gives the child a fixed environment. It lets this one variable through, and only with the value `1`.
+- The child answers `0xA6` when the variable is there and `libasp.so` exports `asp_command`. Otherwise it answers `0xA5` and nothing changes, so older TECHO5 versions keep working.
+- The listening flag (`0x0004`) becomes `SET_LISTENING_MODE` (command 146, int32 1 at the start and 0 at the end). While it is set, the factory front end treats the audio as an utterance.
+- Successful state changes are sent at exchange boundaries, before processing the received block. On a command failure the next exchange reasserts the current desired state; after three consecutive failures the child ends the session so TECHO5 falls back and can relaunch it. This avoids leaving the DSP indefinitely in an uncertain listening state.
+- Speaker, reply and voice-turn flags are currently ignored. Their factory command semantics require separate validation. Research builds that bypass the qualified factory hash do not negotiate device state.
+
+The command number, int32 argument and NULL pipeline handle were confirmed by the contributor against the qualified 8146 `libasp.so` (static disassembly). The listening flag is an approximation of the original DSP event; the capture quantum assembly and existing two-quantum ASR delay mean exchange boundaries are not exact factory utterance timestamps. Contributor results under qemu-arm with the 8146 factory files (synthetic audio, placeholder microphone calibration; launcher only built):
+
+- With no offer, and with `0xA6` while no flag is set, the top 15 bits of every sample equal the helper's output before this change (30 s).
+- The listening flag reaches the library ("Utterance start detected" / "Utterance end detected" in its log), and the output first differs 6 to 54 ms after the start of the exchange that carried it (five positions).
+- A command in every exchange does not measurably lengthen an exchange.
+
+State forwarding has not been validated on a physical Dot; its effect on recognition is not measured.
+
 ## Binder stand-in (nobinder.so)
 
 `open` and `openat` of `/dev/binder`, `/dev/vndbinder` and `/dev/hwbinder` return `/dev/zero`. Binder requests are answered when the descriptor they are made on is `/dev/zero` (character device 1:5, asked of the kernel each time):

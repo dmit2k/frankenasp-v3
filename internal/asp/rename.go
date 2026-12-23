@@ -9,53 +9,138 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// renameat2 is unix.Renameat2; a variable for the tests.
+// Filesystem operations are variables for fault-injection tests.
 var renameat2 = unix.Renameat2
+var renameat = unix.Renameat
+var syncRenameDir = unix.Fsync
 
-// flagsUnsupported is the answer of a kernel whose filesystem has renameat2 but none of its flags: the
-// Echo Dot (2nd gen)'s Fire OS kernel (3.18.19) answers EINVAL to RENAME_NOREPLACE and RENAME_EXCHANGE on
-// its ext4 /data, while its tmpfs takes both. ENOSYS is a kernel without renameat2 at all.
+// ExchangeRecoveryPrefix identifies the parked previous tree of an interrupted
+// legacy exchange. Never automatically delete these trees.
+const ExchangeRecoveryPrefix = ".rename-exchange-"
+
+// ErrRenameExchangeIncomplete indicates that publication or restoration may
+// have changed the filesystem. The caller must preserve all remaining trees.
+var ErrRenameExchangeIncomplete = errors.New("incomplete legacy exchange")
+
 func flagsUnsupported(e error) bool {
 	return errors.Is(e, unix.EINVAL) || errors.Is(e, unix.ENOSYS)
 }
 
-// RenameNoReplace is renameat2(RENAME_NOREPLACE). Where the filesystem has no rename flags it checks that
-// newPath is free and renames plainly. Every caller holds the installer's or the cache's exclusive lock in
-// root's private directories, so nothing else can take the name in between.
-func RenameNoReplace(oldPath, newPath string) error {
-	e := renameat2(unix.AT_FDCWD, oldPath, unix.AT_FDCWD, newPath, unix.RENAME_NOREPLACE)
-	if !flagsUnsupported(e) {
-		return e
+// A check followed by plain rename cannot implement NOREPLACE in a directory
+// where an unrelated writer can claim the checked name. This restriction is
+// ONLY for the legacy fallback; native flagged renames keep their existing
+// policy. Pin the directory so the check and rename address the same inode.
+func legacyRenameDir(path string) (int, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, err
 	}
-	if _, e = os.Lstat(newPath); e == nil {
-		return unix.EEXIST
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
+	var st unix.Stat_t
+	if err = unix.Fstat(fd, &st); err == nil &&
+		(st.Uid != uint32(os.Geteuid()) || st.Mode&0022 != 0) {
+		err = fmt.Errorf("legacy rename requires an invoking-user-owned directory without group/other write permission: %s", path)
 	}
-	return unix.Renameat(unix.AT_FDCWD, oldPath, unix.AT_FDCWD, newPath)
+	if err != nil {
+		unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
 }
 
-// RenameExchange is renameat2(RENAME_EXCHANGE). Where the filesystem has no rename flags the two are
-// swapped by three plain renames through a free name beside b, which is not atomic: interrupted, b may be
-// missing, and the error names where its previous content is. The callers already require External ASP to
-// be off in TECHO5 while they run.
-func RenameExchange(a, b string) error {
-	e := renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)
-	if !flagsUnsupported(e) {
-		return e
+func legacyNoReplace(srcFD int, src string, dstFD int, dst string) error {
+	var st unix.Stat_t
+	err := unix.Fstatat(dstFD, dst, &st, unix.AT_SYMLINK_NOFOLLOW)
+	if err == nil {
+		return unix.EEXIST
 	}
-	parked := filepath.Join(filepath.Dir(b), "."+filepath.Base(b)+"-exchange-"+nonce())
-	if e = RenameNoReplace(b, parked); e != nil {
-		return e
+	if !errors.Is(err, unix.ENOENT) {
+		return err
 	}
-	if e = RenameNoReplace(a, b); e != nil {
-		if er := RenameNoReplace(parked, b); er != nil {
-			return fmt.Errorf("exchange: %w; %s is left at %s: %v", e, b, parked, er)
+	return renameat(srcFD, src, dstFD, dst)
+}
+
+// RenameNoReplace preserves the flagged path where supported. The fallback is
+// serialized by the caller's lock and requires non-writable trusted parents.
+func RenameNoReplace(oldPath, newPath string) error {
+	err := renameat2(unix.AT_FDCWD, oldPath, unix.AT_FDCWD, newPath, unix.RENAME_NOREPLACE)
+	if !flagsUnsupported(err) {
+		return err
+	}
+	srcDir, dstDir := filepath.Dir(oldPath), filepath.Dir(newPath)
+	src, err := legacyRenameDir(srcDir)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(src)
+	dst := src
+	if srcDir != dstDir {
+		dst, err = legacyRenameDir(dstDir)
+		if err != nil {
+			return err
 		}
-		return e
+		defer unix.Close(dst)
 	}
-	if e = RenameNoReplace(parked, a); e != nil {
-		return fmt.Errorf("exchange: %s was published, its previous content is left at %s: %w", b, parked, e)
+	return legacyNoReplace(src, filepath.Base(oldPath), dst, filepath.Base(newPath))
+}
+
+// RenameExchange uses atomic exchange wherever available. The old-kernel
+// fallback is intentionally limited to sibling paths. Each successful rename
+// is synced before the next; a failure to restore leaves the previous tree at
+// a recognizable recovery name. Callers must hold their exclusive lock and
+// (for runtimes) have disabled External ASP before invoking this operation.
+func RenameExchange(a, b string) error {
+	err := renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)
+	if !flagsUnsupported(err) {
+		return err
+	}
+	if filepath.Dir(a) != filepath.Dir(b) || filepath.Base(a) == filepath.Base(b) {
+		return fmt.Errorf("legacy exchange requires distinct sibling paths: %w", err)
+	}
+	parent := filepath.Dir(b)
+	fd, err := legacyRenameDir(parent)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	an, bn := filepath.Base(a), filepath.Base(b)
+	// Check both paths before detaching anything. Do not follow symlinks.
+	for _, name := range []string{an, bn} {
+		var st unix.Stat_t
+		if err = unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFDIR && st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return fmt.Errorf("legacy exchange refuses unexpected node type: %s", name)
+		}
+	}
+	parked := ExchangeRecoveryPrefix + bn + "-" + nonce()
+	incomplete := func(step string, cause error) error {
+		return fmt.Errorf("%w: %s; preserve %s, %s and %s if present: %v",
+			ErrRenameExchangeIncomplete, step, a, b, filepath.Join(parent, parked), cause)
+	}
+	if err = legacyNoReplace(fd, bn, fd, parked); err != nil {
+		return err
+	}
+	if err = syncRenameDir(fd); err != nil {
+		return incomplete("previous tree parked; directory sync failed", err)
+	}
+	if err = legacyNoReplace(fd, an, fd, bn); err != nil {
+		if restore := legacyNoReplace(fd, parked, fd, bn); restore != nil {
+			return incomplete("publication and restoration failed", errors.Join(err, restore))
+		}
+		if restore := syncRenameDir(fd); restore != nil {
+			return incomplete("previous tree restored; directory sync failed", errors.Join(err, restore))
+		}
+		return err
+	}
+	if err = syncRenameDir(fd); err != nil {
+		return incomplete("new tree published; directory sync failed", err)
+	}
+	if err = legacyNoReplace(fd, parked, fd, an); err != nil {
+		return incomplete("new tree published; previous tree still parked", err)
+	}
+	if err = syncRenameDir(fd); err != nil {
+		return incomplete("trees exchanged; directory sync failed", err)
 	}
 	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
 )
 
 func uninstallAll(purgeBackups, restart bool, m *progressMeter) (map[string]any, error) {
@@ -118,7 +117,7 @@ func rollbackGeneration(generation string, restart bool, m *progressMeter) (map[
 			return e
 		}
 		result["backup"] = backup
-		m.Phase("Atomically exchanging installed runtime with saved generation")
+		m.Phase("Exchanging installed runtime with saved generation")
 		if e = asp.RenameExchange(gen, destination); e != nil {
 			return e
 		}

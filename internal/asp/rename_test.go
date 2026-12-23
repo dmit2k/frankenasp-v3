@@ -137,3 +137,134 @@ func TestRenameFlagsUsedWhereSupported(t *testing.T) {
 		t.Fatal("not exchanged")
 	}
 }
+
+func TestLegacyExchangeFailuresPreserveTrees(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		failRename     int
+		failSync       int
+		failRestore    bool
+		wantIncomplete bool
+		wantCurrent    string
+		wantStage      string
+		wantParked     string
+	}{
+		{"detach fails", 1, 0, false, false, "old", "new", ""},
+		{"publication fails, restored", 2, 0, false, false, "old", "new", ""},
+		{"publication and restore fail", 2, 0, true, true, "", "new", "old"},
+		{"parking sync fails", 0, 1, false, true, "", "new", "old"},
+		{"publication sync fails", 0, 2, false, true, "new", "", "old"},
+		{"retention fails", 3, 0, false, true, "new", "", "old"},
+		{"final sync fails", 0, 3, false, true, "new", "old", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			noFlags(t)
+			oldRename, oldSync := renameat, syncRenameDir
+			t.Cleanup(func() { renameat, syncRenameDir = oldRename, oldSync })
+			var renames, syncs int
+			renameat = func(afd int, a string, bfd int, b string) error {
+				renames++
+				if renames == tc.failRename || (tc.failRestore && renames == 3) {
+					return unix.EIO
+				}
+				return oldRename(afd, a, bfd, b)
+			}
+			syncRenameDir = func(fd int) error {
+				syncs++
+				if syncs == tc.failSync {
+					return unix.EIO
+				}
+				return oldSync(fd)
+			}
+			d := t.TempDir()
+			a, b := filepath.Join(d, "stage"), filepath.Join(d, "current")
+			write(t, a, "new")
+			write(t, b, "old")
+			err := RenameExchange(a, b)
+			if err == nil || errors.Is(err, ErrRenameExchangeIncomplete) != tc.wantIncomplete {
+				t.Fatalf("unexpected exchange error: %v", err)
+			}
+			check := func(p, want string) {
+				t.Helper()
+				if want == "" {
+					if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("expected absent %s: %v", p, err)
+					}
+				} else if got := content(t, p); got != want {
+					t.Fatalf("%s = %q, want %q", p, got, want)
+				}
+			}
+			check(a, tc.wantStage)
+			check(b, tc.wantCurrent)
+			parked, err := filepath.Glob(filepath.Join(d, ExchangeRecoveryPrefix+"*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantParked == "" {
+				if len(parked) != 0 {
+					t.Fatalf("unexpected parked trees: %v", parked)
+				}
+			} else {
+				if len(parked) != 1 {
+					t.Fatalf("missing parked tree: %v", parked)
+				}
+				check(parked[0], tc.wantParked)
+			}
+		})
+	}
+}
+
+func TestLegacyRenameRefusesWritableParent(t *testing.T) {
+	noFlags(t)
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
+	write(t, a, "new")
+	write(t, b, "old")
+	if err := os.Chmod(d, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameExchange(a, b); err == nil {
+		t.Fatal("unsafe legacy exchange succeeded")
+	}
+	if err := RenameNoReplace(a, filepath.Join(d, "absent")); err == nil {
+		t.Fatal("unsafe legacy publication succeeded")
+	}
+	if content(t, a) != "new" || content(t, b) != "old" {
+		t.Fatal("trees changed")
+	}
+}
+
+func TestLegacyRenameENOSYS(t *testing.T) {
+	old := renameat2
+	renameat2 = func(int, string, int, string, uint) error { return unix.ENOSYS }
+	t.Cleanup(func() { renameat2 = old })
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
+	write(t, a, "new")
+	write(t, b, "old")
+	if err := RenameExchange(a, b); err != nil {
+		t.Fatal(err)
+	}
+	if content(t, a) != "old" || content(t, b) != "new" {
+		t.Fatal("trees not exchanged")
+	}
+}
+
+func TestLegacyRenameDoesNotFallbackOnPermissionError(t *testing.T) {
+	old := renameat2
+	renameat2 = func(int, string, int, string, uint) error { return unix.EACCES }
+	t.Cleanup(func() { renameat2 = old })
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
+	write(t, a, "new")
+	write(t, b, "old")
+	if err := RenameExchange(a, b); !errors.Is(err, unix.EACCES) {
+		t.Fatalf("exchange error: %v", err)
+	}
+	if err := RenameNoReplace(a, filepath.Join(d, "absent")); !errors.Is(err, unix.EACCES) {
+		t.Fatalf("publication error: %v", err)
+	}
+	if content(t, a) != "new" || content(t, b) != "old" {
+		t.Fatal("trees changed")
+	}
+}

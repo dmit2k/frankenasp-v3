@@ -258,7 +258,19 @@ func cacheLock(ctx context.Context, base string) (func(), error) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = unix.Close(fd) }, nil
+	unlock := func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = unix.Close(fd) }
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ExchangeRecoveryPrefix) {
+			unlock()
+			return nil, fmt.Errorf("incomplete cache exchange: %s; manual recovery required", entry.Name())
+		}
+	}
+	return unlock, nil
 }
 func cacheKeyLines(items map[string][]byte) ([]string, int, error) {
 	if len(items) == 0 || len(items) > cacheFileLimit {
@@ -534,7 +546,12 @@ func publishCache(base string, meta cacheMetadata, items map[string][]byte, refr
 	if e != nil {
 		return cacheResult{}, e
 	}
-	defer os.RemoveAll(stage)
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(stage)
+		}
+	}()
 	if e = os.Chmod(stage, 0700); e != nil {
 		return cacheResult{}, e
 	}
@@ -570,7 +587,9 @@ func publishCache(base string, meta cacheMetadata, items map[string][]byte, refr
 		return cacheResult{}, e
 	}
 	if e = RenameNoReplace(stage, destination); errors.Is(e, unix.EEXIST) && refresh {
-		if e = RenameExchange(stage, destination); e == nil {
+		if e = RenameExchange(stage, destination); errors.Is(e, ErrRenameExchangeIncomplete) {
+			cleanup = false // preserve both cache trees
+		} else if e == nil {
 			// Previous cache is now under the stage name; current command holds the cache lock.
 			if er := os.RemoveAll(stage); er != nil {
 				return cacheResult{}, er

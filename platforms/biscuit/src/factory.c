@@ -33,6 +33,7 @@ static void report_frames(const char *what,uint32_t in,uint32_t out,uint32_t wan
 }
 
 #ifndef ASP_TEST_ONLY
+#ifndef BISCUIT_UNPINNED
 static const uint8_t qualified_asp_sha256[32] = {
  0x2c, 0x31, 0x94, 0x13, 0x70, 0x31, 0x97, 0x30,
  0xf9, 0x7f, 0x80, 0x8b, 0x22, 0x0f, 0x94, 0xe9,
@@ -54,6 +55,7 @@ static int validate_factory_file(const char *path,const uint8_t expected[32]) {
  }
  return 0;
 }
+#endif
 
 static void *library;
 
@@ -70,6 +72,8 @@ int asp_vendor_load(factory_abi *v) {
  #ifndef BISCUIT_UNPINNED
  if(validate_factory_file(FACTORY_PATH,qualified_asp_sha256) ||
     validate_factory_file(CONFIG_DIR,deployment_config_sha256)) return -1;
+#else
+ report("biscuit: factory qualification disabled (research build)\n");
 #endif
  library=dlopen(FACTORY_PATH,2);
  if(!library) {

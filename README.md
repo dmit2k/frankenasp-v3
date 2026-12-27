@@ -15,6 +15,7 @@ The difference was striking. [Read about the testing process and results](docs/a
 - `platforms/athena/` — Echo Show 8 (2nd generation): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, build scripts, offline tests and fixtures. **Tested on a physical Echo Show 8 (2nd gen).**
 - `platforms/rook/` — Echo Spot (1st generation, 2017): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, native tests and offline build scripts. **Tested on a physical Echo Spot (1st gen).**
 - `platforms/crown/` — Echo Show 8 (1st generation): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, build scripts and offline tests. **Tested on a physical Echo Show 8 (1st gen).**
+- `platforms/checkers/` — Echo Show 5 (1st generation, 2019): the Crown helper and launcher with two microphones, for Fire OS 6574.1. **Experimental: runs on one physical Echo Show 5 (1st gen); wake words not yet measured on it.** See [the Checkers guide](platforms/checkers/README.md).
 
 Athena, Rook and Crown are the hardware-qualified platforms. See their documented firmware profiles for [Athena](platforms/athena/README.md#supported-firmware), [Rook](platforms/rook/README.md#supported-firmware) and [Crown](platforms/crown/README.md#supported-firmware).
 

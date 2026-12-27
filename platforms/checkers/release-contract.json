@@ -1,0 +1,17 @@
+{
+  "platform": "checkers",
+  "display_name": "Echo Show 5 (1st Gen, 2019) [checkers]",
+  "known_fireos": {
+    "13222532484": "6574.1"
+  },
+  "runtime": {
+    "vendor_modes": ["bundled"],
+    "library_search": ["system/lib", "vendor/lib"]
+  },
+  "required_data": [
+    {
+      "path": "assets/factory-config-transform.json",
+      "install_to": "lib/rootfs/factory/factory-config-transform.json"
+    }
+  ]
+}

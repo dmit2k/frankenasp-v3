@@ -51,7 +51,7 @@ func incompleteOperations() []string {
 	out := []string{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, ".external-asp-stage-v3-") || strings.HasPrefix(name, ".external-asp-uninstall-v3-") {
+		if strings.HasPrefix(name, ".external-asp-stage-v3-") || strings.HasPrefix(name, ".external-asp-uninstall-v3-") || strings.HasPrefix(name, asp.ExchangeRecoveryPrefix) {
 			out = append(out, name)
 		}
 	}
@@ -80,10 +80,12 @@ func withLock(fn func() error) error {
 	if !runtimeIsRoot() {
 		return errors.New("mutation requires root")
 	}
-	if incomplete := incompleteOperations(); len(incomplete) > 0 {
-		return fmt.Errorf("incomplete previous operation: %s; manual recovery required", strings.Join(incomplete, ", "))
-	}
-	return withInstallerLockAt(parentPath(), fn)
+	return withInstallerLockAt(parentPath(), func() error {
+		if incomplete := incompleteOperations(); len(incomplete) > 0 {
+			return fmt.Errorf("incomplete previous operation: %s; manual recovery required", strings.Join(incomplete, ", "))
+		}
+		return fn()
+	})
 }
 
 // The deployment parent is a location, not an installer-owned resource.
@@ -274,7 +276,7 @@ func archiveBackup(root string, m *progressMeter) (string, error) {
 		return "", writeErr
 	}
 	final := filepath.Join(archiveDir, fmt.Sprintf("external-asp-%s.tar.gz", generationID()))
-	if e = unix.Renameat2(unix.AT_FDCWD, temporary, unix.AT_FDCWD, final, unix.RENAME_NOREPLACE); e != nil {
+	if e = asp.RenameNoReplace(temporary, final); e != nil {
 		return "", e
 	}
 	if e = asp.FsyncDir(archiveDir); e != nil {
@@ -436,8 +438,11 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 			if e = verifyLiveSourceBeforePublish(mode, items); e != nil {
 				return e
 			}
-			m.Phase("Atomically exchanging new and previous runtime")
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_EXCHANGE); e != nil {
+			m.Phase("Exchanging new and previous runtime")
+			if e = asp.RenameExchange(stage, destination); e != nil {
+				if errors.Is(e, asp.ErrRenameExchangeIncomplete) {
+					cleanup = false // preserve both generations for manual recovery
+				}
 				return e
 			}
 			cleanup = false // stage is now the old runtime; never delete after an exchange
@@ -445,7 +450,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				return e
 			}
 			gen := filepath.Join(parentPath(), generationPrefix+generationID())
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, gen, unix.RENAME_NOREPLACE); e != nil {
+			if e = asp.RenameNoReplace(stage, gen); e != nil {
 				return fmt.Errorf("new runtime installed, previous retained at %s; generation rename: %w", stage, e)
 			}
 			result["previous_generation"] = filepath.Base(gen)
@@ -462,7 +467,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				return e
 			}
 			m.Phase("Atomically publishing first installation")
-			if e = unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, destination, unix.RENAME_NOREPLACE); e != nil {
+			if e = asp.RenameNoReplace(stage, destination); e != nil {
 				return e
 			}
 			cleanup = false

@@ -1,0 +1,26 @@
+{
+  "platform": "biscuit_puffin",
+  "display_name": "Echo Dot (2nd Gen, 2016) [biscuit]",
+  "known_fireos": {
+    "13222531716": "6.5.7.4.1"
+  },
+  "runtime": {
+    "vendor_modes": [
+      "bundled"
+    ],
+    "library_search": [
+      "system/lib",
+      "vendor/lib"
+    ]
+  },
+  "required_data": [
+    {
+      "path": "assets/factory-config-transform.json",
+      "install_to": "lib/rootfs/factory/factory-config-transform.json"
+    },
+    {
+      "path": "assets/nobinder.so",
+      "install_to": "lib/rootfs/factory/nobinder.so"
+    }
+  ]
+}

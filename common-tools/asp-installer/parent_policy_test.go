@@ -98,3 +98,23 @@ func TestInstallerLockValidatesOnlyOwnedLockFile(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallerBlocksParkedLegacyExchange(t *testing.T) {
+	parent := t.TempDir()
+	oldDestination, oldRoot := destination, runtimeIsRoot
+	destination = filepath.Join(parent, "external-asp")
+	runtimeIsRoot = func() bool { return true }
+	t.Cleanup(func() { destination, runtimeIsRoot = oldDestination, oldRoot })
+	parked := ".rename-exchange-external-asp-0123456789ab"
+	if err := os.Mkdir(filepath.Join(parent, parked), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := incompleteOperations(); len(got) != 1 || got[0] != parked {
+		t.Fatalf("missing recovery marker: %v", got)
+	}
+	called := false
+	err := withLock(func() error { called = true; return nil })
+	if err == nil || called || !strings.Contains(err.Error(), "manual recovery required") {
+		t.Fatalf("unsafe mutation accepted: %v", err)
+	}
+}

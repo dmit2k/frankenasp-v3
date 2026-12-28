@@ -15,6 +15,7 @@ The difference was striking. [Read about the testing process and results](docs/a
 - `platforms/athena/` — Echo Show 8 (2nd generation): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, build scripts, offline tests and fixtures. **Tested on a physical Echo Show 8 (2nd gen).**
 - `platforms/rook/` — Echo Spot (1st generation, 2017): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, native tests and offline build scripts. **Tested on a physical Echo Spot (1st gen).**
 - `platforms/crown/` — Echo Show 8 (1st generation): ARM32 Linux launcher and ARM32/Bionic factory ASP helper, build scripts and offline tests. **Tested on a physical Echo Show 8 (1st gen).**
+- `platforms/laser/` — Echo (4th generation): one Go program that runs the front end on Amazon's audio DSP instead of `libasp.so`. **Experimental: needs TECHO5 1.0.118 or later and is installed by hand.** See [the Laser guide](platforms/laser/README.md).
 
 Athena, Rook and Crown are the hardware-qualified platforms. See their documented firmware profiles for [Athena](platforms/athena/README.md#supported-firmware), [Rook](platforms/rook/README.md#supported-firmware) and [Crown](platforms/crown/README.md#supported-firmware).
 

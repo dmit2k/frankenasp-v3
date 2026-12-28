@@ -60,7 +60,11 @@ func ensureOwnedDirs(root string) error {
 func writeRootWithPlan(stage string, items map[string][]byte, plan asp.AssetPlan, kind string, mode string, miccal []int) error {
 	platform := plan.Platform
 	root := filepath.Join(stage, "lib", "rootfs")
-	directories := []string{"bin", "etc", "lib/rootfs/factory", "lib/rootfs/system/bin", "lib/rootfs/system/lib", "lib/rootfs/vendor/etc/audio-algorithms", "lib/rootfs/proc/idme", "lib/rootfs/sys", "lib/rootfs/.realproc", "lib/rootfs/dev", "lib/rootfs/data"}
+	capture := plan.Runtime.IsCapture()
+	directories := []string{"bin", "etc"}
+	if !capture {
+		directories = append(directories, "lib/rootfs/factory", "lib/rootfs/system/bin", "lib/rootfs/system/lib", "lib/rootfs/vendor/etc/audio-algorithms", "lib/rootfs/proc/idme", "lib/rootfs/sys", "lib/rootfs/.realproc", "lib/rootfs/dev", "lib/rootfs/data")
+	}
 	for _, n := range directories {
 		if e := os.MkdirAll(filepath.Join(stage, n), 0700); e != nil {
 			return e
@@ -77,7 +81,7 @@ func writeRootWithPlan(stage string, items map[string][]byte, plan asp.AssetPlan
 		if p == "system/bin/linker" {
 			mode = 0500
 		}
-		if e := ownedFile(filepath.Join(root, filepath.FromSlash(p)), raw, mode); e != nil {
+		if e := ownedFile(filepath.Join(stage, filepath.FromSlash(plan.FactoryInstallPath(p))), raw, mode); e != nil {
 			return e
 		}
 	}
@@ -87,7 +91,7 @@ func writeRootWithPlan(stage string, items map[string][]byte, plan asp.AssetPlan
 			return fmt.Errorf("verified asset snapshot missing %s", asset.Path)
 		}
 		mode := os.FileMode(0600)
-		if asset.Role == "launcher" || asset.Role == "child" {
+		if asp.ReleaseExecutable(asset.Path) {
 			mode = 0500
 		}
 		if e := ownedFile(filepath.Join(stage, filepath.FromSlash(asset.InstallTo)), raw, mode); e != nil {
@@ -97,7 +101,7 @@ func writeRootWithPlan(stage string, items map[string][]byte, plan asp.AssetPlan
 	if e := ownedFile(filepath.Join(stage, "etc/launcher.profile"), []byte(profileForMode(mode)), 0600); e != nil {
 		return e
 	}
-	for name, target := range aliasTargetsForMiccal(miccal) {
+	for name, target := range planAliases(plan, miccal) {
 		p := filepath.Join(root, "proc", name)
 		if e := os.Symlink(target, p); e != nil {
 			return e

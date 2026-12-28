@@ -33,8 +33,9 @@ var wirePlatformPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,47}$`)
 var releasePathPattern = regexp.MustCompile(`^[A-Za-z0-9_.@+/-]+$`)
 
 type ReleaseRuntime struct {
-	VendorModes   []string `json:"vendor_modes"`
-	LibrarySearch []string `json:"library_search"`
+	VendorModes   []string                `json:"vendor_modes"`
+	LibrarySearch []string                `json:"library_search,omitempty"`
+	CaptureFiles  []platforms.CaptureFile `json:"capture_files,omitempty"`
 }
 type ReleaseFile struct {
 	Path      string `json:"path"`
@@ -231,7 +232,7 @@ func parseReleaseManifest(raw []byte) (ReleaseManifest, error) {
 		if err := validateRuntime(m.Runtime); err != nil {
 			return m, err
 		}
-		if err := validateInventory(m.Files); err != nil {
+		if err := validateInventory(m.Files, m.Runtime.IsCapture()); err != nil {
 			return m, err
 		}
 	}
@@ -239,6 +240,9 @@ func parseReleaseManifest(raw []byte) (ReleaseManifest, error) {
 }
 
 func validateRuntime(r ReleaseRuntime) error {
+	if r.IsCapture() {
+		return validateCaptureRuntime(r)
+	}
 	if len(r.VendorModes) == 0 || len(r.VendorModes) > 2 {
 		return errors.New("invalid vendor mode capability list")
 	}
@@ -265,8 +269,8 @@ func validateRuntime(r ReleaseRuntime) error {
 	return nil
 }
 
-func validateInventory(entries []ReleaseFile) error {
-	if len(entries) < 4 || len(entries) > maxReleaseFiles {
+func validateInventory(entries []ReleaseFile, capture bool) error {
+	if len(entries) < 3 || len(entries) > maxReleaseFiles {
 		return errors.New("invalid release inventory length")
 	}
 	roleNames := map[string]string{
@@ -275,6 +279,10 @@ func validateInventory(entries []ReleaseFile) error {
 	}
 	roleDests := map[string]string{
 		"launcher": "bin/external-asp", "child": "lib/rootfs/factory/asp1-child",
+	}
+	if capture {
+		roleNames = map[string]string{"installer": "asp-installer", "license": "LICENSE", captureRole: CaptureAsset}
+		roleDests = map[string]string{captureRole: CaptureInstallTo}
 	}
 	seenRole := map[string]bool{}
 	seenPath := map[string]bool{}
@@ -287,7 +295,7 @@ func validateInventory(entries []ReleaseFile) error {
 		if f.Size <= 0 || f.Size > maxReleaseFile {
 			return fmt.Errorf("invalid release file size for %q", f.Path)
 		}
-		if f.Role == "data" {
+		if f.Role == "data" && !capture {
 			if f.Size > maxReleaseData || !strings.HasPrefix(f.Path, "assets/") || !strings.HasPrefix(f.InstallTo, "lib/rootfs/factory/") || f.InstallTo == "lib/rootfs/factory/asp1-child" {
 				return fmt.Errorf("invalid data asset %q", f.Path)
 			}
@@ -353,7 +361,7 @@ func normalizeRuntimeRelease(m ReleaseManifest) (runtimeReleasePlan, error) {
 	if m.Schema == ReleaseSchemaV4 {
 		p := runtimeReleasePlan{runtime: m.Runtime}
 		for _, f := range m.Files {
-			if f.Role == "launcher" || f.Role == "child" || f.Role == "data" {
+			if f.Role == "launcher" || f.Role == "child" || f.Role == "data" || f.Role == captureRole {
 				p.assets = append(p.assets, f)
 			}
 		}
@@ -436,11 +444,8 @@ func validateReleaseContents(m ReleaseManifest, files map[string][]byte, version
 	if _, err := elfNeeded(files["asp-installer"], false, ""); err != nil {
 		return nil, runtime, fmt.Errorf("invalid embedded installer ELF: %w", err)
 	}
-	if _, err := elfNeeded(files["assets/asp1-child"], false, "/system/bin/linker"); err != nil {
-		return nil, runtime, fmt.Errorf("invalid helper ELF: %w", err)
-	}
-	if _, err := elfNeeded(files["assets/external-asp"], false, ""); err != nil {
-		return nil, runtime, fmt.Errorf("invalid launcher ELF: %w", err)
+	if err := validateRuntimeELF(runtime, files); err != nil {
+		return nil, runtime, err
 	}
 	return entries, runtime, nil
 }

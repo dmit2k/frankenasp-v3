@@ -315,7 +315,7 @@ func deployInstaller(r *remote, release releaseArchive) error {
 	}
 	defer r.cleanStage(stage)
 	modeFn := func(name string) string {
-		if name == "asp-installer" || name == "assets/asp1-child" || name == "assets/external-asp" {
+		if asp.ReleaseExecutable(name) {
 			return "500"
 		}
 		return "600"
@@ -366,7 +366,7 @@ func deploy(o options) error {
 		return fmt.Errorf("--asp-release archive does not declare %s; use a release built with the new helper-independent installer", asp.CacheSchema)
 	}
 	if o.command == "deploy-all" {
-		if err := asp.ValidateHelperRuntimeForPaths(rel.Files["assets/asp1-child"], cache.Items, rel.Runtime.LibrarySearch); err != nil {
+		if err := asp.ValidateFactoryRuntime(rel.Runtime, rel.Files, cache.Items); err != nil {
 			return err
 		}
 	}

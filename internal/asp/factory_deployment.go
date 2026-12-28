@@ -21,8 +21,12 @@ type factoryBooleanTransform struct {
 }
 
 // PrepareFactoryDeployment returns the expected deployment bytes from a
-// verified cache snapshot. The snapshot and its inventory stay untouched.
+// verified cache snapshot: all of it, or for a capture runtime the files it
+// declares. The snapshot and its inventory stay untouched.
 func PrepareFactoryDeployment(plan AssetPlan, items map[string][]byte, mode string) (map[string][]byte, error) {
+	if plan.Runtime.IsCapture() {
+		return captureFactoryFiles(plan.Runtime.CaptureFiles, items)
+	}
 	recipe, ok := plan.Files[factoryTransformPath]
 	if !ok {
 		return items, nil

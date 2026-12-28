@@ -28,6 +28,7 @@ type V4Package struct {
 	License   []byte
 	Launcher  []byte
 	Child     []byte
+	Capture   []byte // instead of Launcher, Child and Data in a capture runtime
 	Data      []ReleaseResource
 }
 
@@ -41,10 +42,17 @@ func PackV4(req V4Package) (VerifiedRelease, error) {
 		return VerifiedRelease{}, err
 	}
 	files := map[string][]byte{
-		"asp-installer":       req.Installer,
-		"LICENSE":             req.License,
-		"assets/external-asp": req.Launcher,
-		"assets/asp1-child":   req.Child,
+		"asp-installer": req.Installer,
+		"LICENSE":       req.License,
+	}
+	if req.Runtime.IsCapture() {
+		if len(req.Launcher) > 0 || len(req.Child) > 0 || len(req.Data) > 0 {
+			return VerifiedRelease{}, errors.New("a capture runtime has no launcher, child or data")
+		}
+		files[CaptureAsset] = req.Capture
+	} else {
+		files["assets/external-asp"] = req.Launcher
+		files["assets/asp1-child"] = req.Child
 	}
 	manifest := ReleaseManifest{
 		Schema: ReleaseSchemaV4, Platform: req.Platform, Version: req.Version,
@@ -53,10 +61,12 @@ func PackV4(req V4Package) (VerifiedRelease, error) {
 	roleFor := map[string]string{
 		"asp-installer": "installer", "LICENSE": "license",
 		"assets/external-asp": "launcher", "assets/asp1-child": "child",
+		CaptureAsset: captureRole,
 	}
 	installFor := map[string]string{
 		"assets/external-asp": "bin/external-asp",
 		"assets/asp1-child":   "lib/rootfs/factory/asp1-child",
+		CaptureAsset:          CaptureInstallTo,
 	}
 	for _, r := range req.Data {
 		if _, exists := files[r.Path]; exists {
@@ -79,7 +89,7 @@ func PackV4(req V4Package) (VerifiedRelease, error) {
 			Size: int64(len(b)), SHA256: hex.EncodeToString(h[:]),
 		})
 	}
-	if err := validateInventory(manifest.Files); err != nil {
+	if err := validateInventory(manifest.Files, req.Runtime.IsCapture()); err != nil {
 		return VerifiedRelease{}, err
 	}
 	rawManifest, err := json.Marshal(manifest)
@@ -122,7 +132,7 @@ func PackV4(req V4Package) (VerifiedRelease, error) {
 	for _, name := range names {
 		b := files[name]
 		mode := int64(0600)
-		if name == "asp-installer" || name == "assets/external-asp" || name == "assets/asp1-child" {
+		if ReleaseExecutable(name) {
 			mode = 0500
 		}
 		if err = tw.WriteHeader(&tar.Header{
@@ -143,6 +153,11 @@ func PackV4(req V4Package) (VerifiedRelease, error) {
 	}
 	filename := fmt.Sprintf("frankenasp-v%s-%s-arm32.tar.gz", req.Version, req.Platform)
 	return ParseReleaseBytes(compressed.Bytes(), filename, req.Platform)
+}
+
+// ReleaseExecutable is whether a release member is a program.
+func ReleaseExecutable(name string) bool {
+	return name == "asp-installer" || name == "assets/external-asp" || name == "assets/asp1-child" || name == CaptureAsset
 }
 
 func SaveRelease(dir string, release VerifiedRelease) (string, error) {

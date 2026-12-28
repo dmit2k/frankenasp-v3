@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dmit2k/frankenasp-v3/internal/asp"
 	"golang.org/x/sys/unix"
 )
 
@@ -124,11 +125,13 @@ func activeRoots() ([]string, error) {
 
 var scanActivity = scanNativeActivity
 
+const captureProcess = "capture" // the role of a running capture provider
+
 func scanNativeActivity(roots []string) (activity, error) {
 	report := activity{helpers: []processProof{}, blockers: []string{}}
 	trusted := map[fileID]string{}
 	for _, root := range roots {
-		for relative, role := range map[string]string{"bin/external-asp": "launcher", "lib/rootfs/factory/asp1-child": "helper"} {
+		for relative, role := range map[string]string{"bin/external-asp": "launcher", "lib/rootfs/factory/asp1-child": "helper", asp.CaptureInstallTo: captureProcess} {
 			id, e := idOf(filepath.Join(root, relative))
 			if os.IsNotExist(e) {
 				continue
@@ -251,6 +254,9 @@ func stopVerifiedHelpers(roots []string, m *progressMeter) error {
 	if len(report.helpers) == 0 {
 		return nil
 	}
+	if captureRunning(report) { // started since requireCaptureReleased
+		return errCaptureInUse
+	}
 	m.Note(fmt.Sprintf("Found %d verified FrankenASP processes; sending SIGTERM (never killing TECHO5 by name)", len(report.helpers)))
 	for _, p := range report.helpers {
 		if e := verifiedSignal(p, syscall.SIGTERM); e != nil && e != unix.ESRCH && !os.IsNotExist(e) {
@@ -270,7 +276,48 @@ func stopVerifiedHelpers(roots []string, m *progressMeter) error {
 	}
 	return errors.New("verified helper still running or respawned; disable External ASP in TECHO5 and retry")
 }
+
+// captureMark is there from when TECHO5 starts a capture provider until it has had the provider free the hardware
+// (TECHO5's docs/external-asp.md, "Cleaning up").
+var captureMark = "/run/techo5/external-capture.used"
+
+var errCaptureInUse = errors.New("TECHO5 still uses the capture provider; select Built-in in TECHO5, wait a few seconds and retry (if it stays like this, restart the Echo with Built-in selected)")
+
+func captureRunning(report activity) bool {
+	for _, p := range report.helpers {
+		if p.role == captureProcess {
+			return true
+		}
+	}
+	return false
+}
+
+// requireCaptureReleased refuses while TECHO5 uses a capture provider or has yet to clean up after it. TECHO5 runs the
+// installed provider once more for that, and without it has no microphones. So a provider is never stopped from here.
+// TECHO5 uses a provider wherever there is one, also beside a launcher.
+func requireCaptureReleased(roots []string) error {
+	capture := false
+	for _, root := range roots {
+		_, e := os.Lstat(filepath.Join(root, asp.CaptureInstallTo))
+		capture = capture || !os.IsNotExist(e)
+	}
+	if !capture {
+		return nil
+	}
+	report, e := scanActivity(roots)
+	if e != nil {
+		return e
+	}
+	if _, e = os.Lstat(captureMark); !os.IsNotExist(e) || captureRunning(report) {
+		return errCaptureInUse
+	}
+	return nil
+}
+
 func requireInactive(roots []string, m *progressMeter, restart bool) error {
+	if e := requireCaptureReleased(roots); e != nil {
+		return e
+	}
 	if e := stopVerifiedHelpers(roots, m); e != nil {
 		return e
 	}

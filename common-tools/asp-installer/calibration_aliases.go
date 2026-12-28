@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dmit2k/frankenasp-v3/internal/asp"
 	"golang.org/x/sys/unix"
 )
 
@@ -120,6 +121,21 @@ func pinnedMiccalRoot(root string) (int, error) {
 }
 
 var discoverMiccal = func() ([]int, error) { return discoverMiccalAt(miccalKernelRoot, 0) }
+
+// planMiccal is the calibration to alias. A capture runtime has no rootfs and reads /proc/idme itself.
+func planMiccal(plan asp.AssetPlan) ([]int, error) {
+	if plan.Runtime.IsCapture() {
+		return []int{}, nil
+	}
+	return discoverMiccal()
+}
+
+func planAliases(plan asp.AssetPlan, miccal []int) map[string]string {
+	if plan.Runtime.IsCapture() {
+		return nil
+	}
+	return aliasTargetsForMiccal(miccal)
+}
 
 func aliasTargetsForMiccal(ids []int) map[string]string {
 	result := map[string]string{

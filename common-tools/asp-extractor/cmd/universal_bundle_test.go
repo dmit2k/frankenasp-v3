@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/dmit2k/frankenasp-v3/internal/asp"
+	"github.com/dmit2k/frankenasp-v3/platforms"
 )
 
 func syntheticBundleELF(elfInterp bool) []byte {
@@ -127,5 +128,40 @@ func TestUnknownPlatformV4BundlePreservesOriginalArchive(t *testing.T) {
 	o.output = filepath.Join(t.TempDir(), "unexpected-bundle.tar.gz")
 	if err = createBundle(o); err == nil {
 		t.Fatal("mismatched platform bundle accepted")
+	}
+}
+
+func TestCaptureBundleNeedsItsFactoryFiles(t *testing.T) {
+	const platform, driver = "9_dsp", "vendor/lib/modules/card.ko"
+	digest := sha256.Sum256([]byte("driver"))
+	pkg, err := asp.PackV4(asp.V4Package{
+		Platform: platform, Version: "3.7.test", Installer: syntheticBundleELF(false), License: []byte("license"), Capture: syntheticBundleELF(false),
+		Runtime: asp.ReleaseRuntime{VendorModes: []string{"bundled"}, CaptureFiles: []platforms.CaptureFile{
+			{Path: driver, SHA256: hex.EncodeToString(digest[:]), InstallTo: "dsp/card.ko"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	release, err := asp.SaveRelease(dir, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for contents, ok := range map[string]bool{"driver": true, "another firmware's": false} {
+		root := filepath.Join(t.TempDir(), "asp-installer-cache")
+		if err := ensureDesktopCache(root); err != nil {
+			t.Fatal(err)
+		}
+		cache, err := publishCache(root, cacheMetadata{Platform: platform, Firmware: "test", OTAFormat: "ZIP_FILE_TREE", SourceSHA256: strings.Repeat("a", 64)},
+			map[string][]byte{driver: []byte(contents)}, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output := filepath.Join(t.TempDir(), "bundle.tar.gz")
+		err = createBundle(options{platform: platform, firmware: filepath.Base(cache.Path), cacheDir: root, release: release, output: output, command: "create-bundle"})
+		if (err == nil) != ok {
+			t.Errorf("with %q: %v", contents, err)
+		}
 	}
 }

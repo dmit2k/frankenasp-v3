@@ -31,6 +31,7 @@ func run(args []string) error {
 	version := f.String("version", "", "Release version")
 	launcher := f.String("launcher", "", "Native ARM32 launcher")
 	child := f.String("child", "", "Native ARM32 child")
+	capture := f.String("capture", "", "Native ARM32 capture provider, instead of --launcher and --child")
 	installer := f.String("installer", "", "Linux ARMv7 installer")
 	license := f.String("license", "", "Public license")
 	contract := f.String("contract", "", "Platform release contract JSON")
@@ -46,7 +47,7 @@ func run(args []string) error {
 		return errors.New("unknown positional arguments")
 	}
 	if *verify != "" {
-		if *platform != "" || *version != "" || *launcher != "" || *child != "" || *installer != "" || *license != "" || *contract != "" || *out != "" || len(files) > 0 {
+		if *platform != "" || *version != "" || *launcher != "" || *child != "" || *capture != "" || *installer != "" || *license != "" || *contract != "" || *out != "" || len(files) > 0 {
 			return errors.New("--validate must be used alone")
 		}
 		v, e := asp.LoadRelease(*verify, "")
@@ -62,8 +63,8 @@ func run(args []string) error {
 	if *jsonOutput {
 		return errors.New("--json requires --validate")
 	}
-	if *platform == "" || *version == "" || *launcher == "" || *child == "" || *installer == "" || *license == "" || *out == "" {
-		return errors.New("required: --platform, --version, --launcher, --child, --installer, --license, --out-dir")
+	if *platform == "" || *version == "" || *installer == "" || *license == "" || *out == "" {
+		return errors.New("required: --platform, --version, --launcher and --child (or --capture), --installer, --license, --out-dir")
 	}
 	var runtime asp.ReleaseRuntime
 	var required []platforms.DataRequirement
@@ -79,7 +80,7 @@ func run(args []string) error {
 		if c.Platform != *platform {
 			return errors.New("platform contract identity mismatch")
 		}
-		runtime = asp.ReleaseRuntime{VendorModes: c.Runtime.VendorModes, LibrarySearch: c.Runtime.LibrarySearch}
+		runtime = asp.ReleaseRuntime(c.Runtime)
 		required = c.RequiredData
 	} else {
 		c, ok, e := platforms.LegacyContract(*platform)
@@ -91,6 +92,9 @@ func run(args []string) error {
 		}
 		runtime = asp.ReleaseRuntime{VendorModes: c.Runtime.VendorModes, LibrarySearch: c.Runtime.LibrarySearch}
 		required = c.RequiredData
+	}
+	if runtime.IsCapture() != (*capture != "") || runtime.IsCapture() == (*launcher != "") || (*launcher == "") != (*child == "") {
+		return errors.New("a contract with capture_files needs --capture alone, any other --launcher and --child")
 	}
 	read := func(p string) ([]byte, error) {
 		s, e := os.Lstat(p)
@@ -110,11 +114,17 @@ func run(args []string) error {
 	if req.License, e = read(*license); e != nil {
 		return e
 	}
-	if req.Launcher, e = read(*launcher); e != nil {
-		return e
-	}
-	if req.Child, e = read(*child); e != nil {
-		return e
+	if runtime.IsCapture() {
+		if req.Capture, e = read(*capture); e != nil {
+			return e
+		}
+	} else {
+		if req.Launcher, e = read(*launcher); e != nil {
+			return e
+		}
+		if req.Child, e = read(*child); e != nil {
+			return e
+		}
 	}
 	for _, entry := range files {
 		lhs, filename, ok := strings.Cut(entry, ":")

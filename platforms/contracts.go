@@ -12,8 +12,16 @@ var embeddedContracts embed.FS
 
 // RuntimeContract declares capability-based vendor modes and ordered library lookup.
 type RuntimeContract struct {
-	VendorModes   []string `json:"vendor_modes"`
-	LibrarySearch []string `json:"library_search"`
+	VendorModes   []string      `json:"vendor_modes"`
+	LibrarySearch []string      `json:"library_search"`
+	CaptureFiles  []CaptureFile `json:"capture_files"`
+}
+
+// CaptureFile is a factory file that a capture runtime loads from its own directory.
+type CaptureFile struct {
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	InstallTo string `json:"install_to"`
 }
 type DataRequirement struct {
 	Path      string `json:"path"`

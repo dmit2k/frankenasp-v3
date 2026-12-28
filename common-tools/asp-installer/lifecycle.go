@@ -109,6 +109,13 @@ func withInstallerLockAt(parent string, fn func() error) error {
 	defer unix.Flock(fd, unix.LOCK_UN)
 	return fn()
 }
+
+// captureInstalled is whether a runtime is a capture provider, which has no launcher.
+func captureInstalled(root string) bool {
+	_, launcher := os.Lstat(filepath.Join(root, "bin/external-asp"))
+	_, capture := os.Lstat(filepath.Join(root, asp.CaptureInstallTo))
+	return capture == nil && os.IsNotExist(launcher)
+}
 func validateManaged(root string) error {
 	st, e := os.Lstat(root)
 	if e != nil {
@@ -117,7 +124,11 @@ func validateManaged(root string) error {
 	if !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 		return errors.New("managed directory unsafe")
 	}
-	for _, required := range []string{"bin/external-asp", "lib/rootfs/factory/asp1-child", "lib/rootfs/system/bin/linker", "etc/launcher.profile"} {
+	files := []string{"bin/external-asp", "lib/rootfs/factory/asp1-child", "lib/rootfs/system/bin/linker", "etc/launcher.profile"}
+	if captureInstalled(root) {
+		files = []string{asp.CaptureInstallTo, "etc/launcher.profile", "etc/installer-receipt.json"}
+	}
+	for _, required := range files {
 		if st, e := os.Lstat(filepath.Join(root, required)); e != nil || !st.Mode().IsRegular() {
 			return fmt.Errorf("not a recognized FrankenASP V3 runtime: %s", required)
 		}
@@ -315,7 +326,7 @@ func installedVersion() map[string]any {
 		return res
 	}
 	res["installed"] = true
-	for _, relative := range []string{"bin/external-asp", "lib/rootfs/factory/asp1-child"} {
+	for _, relative := range []string{"bin/external-asp", "lib/rootfs/factory/asp1-child", asp.CaptureInstallTo} {
 		if raw, e := os.ReadFile(filepath.Join(destination, relative)); e == nil {
 			sum := sha256.Sum256(raw)
 			res[relative+"_sha256_prefix"] = fmt.Sprintf("%x", sum[:8])
@@ -345,6 +356,9 @@ func safeGeneration(root string) bool {
 }
 func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mode string, update, skipBackup, restart bool, m *progressMeter) (map[string]any, error) {
 	result := map[string]any{"action": "install", "backup": nil}
+	if plan.Runtime.IsCapture() {
+		result["capture"] = true
+	}
 	if update {
 		result["action"] = "update"
 	}
@@ -390,7 +404,7 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				_ = os.RemoveAll(stage)
 			}
 		}()
-		miccal, err := discoverMiccal()
+		miccal, err := planMiccal(plan)
 		if err != nil {
 			return err
 		}
@@ -434,6 +448,9 @@ func installOrUpdatePlan(plan asp.AssetPlan, items map[string][]byte, source, mo
 				result["backup"] = backup
 			}
 			if e = verifyLiveSourceBeforePublish(mode, items); e != nil {
+				return e
+			}
+			if e = requireCaptureReleased(roots); e != nil {
 				return e
 			}
 			m.Phase("Atomically exchanging new and previous runtime")

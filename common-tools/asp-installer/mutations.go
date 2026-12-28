@@ -37,6 +37,9 @@ func uninstallAll(purgeBackups, restart bool, m *progressMeter) (map[string]any,
 			if _, e = os.Lstat(r); os.IsNotExist(e) {
 				continue
 			}
+			if e = requireCaptureReleased(roots); e != nil {
+				return e
+			}
 			if r != destination && !safeGeneration(r) {
 				return errors.New("unsafe generation path")
 			}
@@ -119,6 +122,9 @@ func rollbackGeneration(generation string, restart bool, m *progressMeter) (map[
 			return e
 		}
 		result["backup"] = backup
+		if e = requireCaptureReleased(roots); e != nil {
+			return e
+		}
 		m.Phase("Atomically exchanging installed runtime with saved generation")
 		if e = unix.Renameat2(unix.AT_FDCWD, gen, unix.AT_FDCWD, destination, unix.RENAME_EXCHANGE); e != nil {
 			return e
@@ -137,5 +143,8 @@ func rollbackGeneration(generation string, restart bool, m *progressMeter) (map[
 		return result, e
 	}
 	result["current"] = installedVersion()
+	if captureInstalled(destination) {
+		result["capture"] = true
+	}
 	return result, nil
 }

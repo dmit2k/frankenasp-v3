@@ -1,0 +1,30 @@
+{
+  "platform": "laser",
+  "display_name": "Echo (4th Gen) [laser]",
+  "known_fireos": {
+    "13323246980": "6.5.7.5",
+    "13759592580": "6575.1"
+  },
+  "runtime": {
+    "vendor_modes": [
+      "bundled"
+    ],
+    "capture_files": [
+      {
+        "path": "vendor/lib/modules/acs_audio_client.ko",
+        "sha256": "63d8fb7ceaf7a9a2977e60816450f422cede6773c2763450319fe45695cc4829",
+        "install_to": "laser/acs_audio_client.ko"
+      },
+      {
+        "path": "vendor/lib/modules/voice_dsp_card.ko",
+        "sha256": "cbb01d9c8937052781b042151453ba4828fee14ac24e26996b7b8f139730f7b1",
+        "install_to": "laser/voice_dsp_card.ko"
+      },
+      {
+        "path": "vendor/etc/mixer_paths.xml",
+        "sha256": "288c85ad87bf894d9932b5477c1782ff2df2721ddc6ec537ebb55b4e1e2b7dc1",
+        "install_to": "laser/mixer_paths.xml"
+      }
+    ]
+  }
+}

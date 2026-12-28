@@ -159,13 +159,7 @@ func LoadAssets(assetDir string) (AssetPlan, error) {
 		plan.Files[item.Path] = b
 		plan.Installed = append(plan.Installed, item)
 	}
-	if _, e := elfNeeded(plan.Files["assets/asp1-child"], false, "/system/bin/linker"); e != nil {
-		return plan, fmt.Errorf("invalid helper ELF: %w", e)
-	}
-	if _, e := elfNeeded(plan.Files["assets/external-asp"], false, ""); e != nil {
-		return plan, fmt.Errorf("invalid launcher ELF: %w", e)
-	}
-	return plan, nil
+	return plan, validateRuntimeELF(plan.Runtime, plan.Files)
 }
 
 func (p AssetPlan) AllowsVendor(mode string) bool {

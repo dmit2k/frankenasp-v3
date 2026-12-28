@@ -59,7 +59,7 @@ func createBundle(o options) error {
 	if err != nil {
 		return err
 	}
-	if err := asp.ValidateHelperRuntimeForPaths(rel.Files["assets/asp1-child"], cache.Items, rel.Runtime.LibrarySearch); err != nil {
+	if err := asp.ValidateFactoryRuntime(rel.Runtime, rel.Files, cache.Items); err != nil {
 		return err
 	}
 	members, err := asp.CacheFiles(cache)

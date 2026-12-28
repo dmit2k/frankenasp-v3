@@ -26,7 +26,7 @@ func compareInstalledWithPlan(plan asp.AssetPlan, items map[string][]byte, mode,
 		if mode == "live" && strings.HasPrefix(p, "vendor/") {
 			continue
 		}
-		expected["lib/rootfs/"+p] = b
+		expected[plan.FactoryInstallPath(p)] = b
 	}
 	for _, f := range plan.Installed {
 		b, ok := plan.Files[f.Path]
@@ -40,7 +40,7 @@ func compareInstalledWithPlan(plan asp.AssetPlan, items map[string][]byte, mode,
 		result.check(name, b, installed)
 	}
 	expectedLinks := map[string]string{}
-	for name, target := range aliasTargetsForMiccal(miccal) {
+	for name, target := range planAliases(plan, miccal) {
 		p := "lib/rootfs/proc/" + name
 		expectedLinks[p] = target
 		result.Compared++
@@ -76,6 +76,9 @@ func compareInstalledWithPlan(plan asp.AssetPlan, items map[string][]byte, mode,
 		return result, fmt.Errorf("read installer receipt: %w", e)
 	}
 	root := filepath.Join(installed, "lib/rootfs")
+	if plan.Runtime.IsCapture() {
+		root = installed
+	}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -89,7 +92,7 @@ func compareInstalledWithPlan(plan asp.AssetPlan, items map[string][]byte, mode,
 		}
 		name := filepath.ToSlash(rel)
 		if d.Type().IsRegular() {
-			if _, ok := expected[name]; !ok {
+			if _, ok := expected[name]; !ok && name != "etc/installer-receipt.json" {
 				result.Changed = append(result.Changed, difference{name, "extra-installed"})
 			}
 		} else if d.Type()&os.ModeSymlink != 0 {

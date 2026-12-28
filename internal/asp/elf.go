@@ -263,6 +263,7 @@ func (c *collector) closure() error {
 		"system/etc/public.libraries.txt", "system/etc/public.libraries-AMAZON.txt",
 		"vendor/etc/audio-algorithms", "system/etc/audio-algorithms",
 	}
+	probes = append(probes, dspFrontEnd...)
 	existing, err := c.existMany(probes)
 	if err != nil {
 		return err
@@ -302,6 +303,13 @@ func (c *collector) closure() error {
 			return e
 		}
 		required = append(required, paths...)
+	}
+	if existing[dspFrontEnd[0]] {
+		for _, path := range dspFrontEnd {
+			if existing[path] {
+				required = append(required, path)
+			}
+		}
 	}
 	if err := c.readMany(required); err != nil {
 		return err
@@ -420,6 +428,11 @@ func (c *collector) closure() error {
 	}
 	return nil
 }
+
+// dspFrontEnd is what a capture runtime needs of an audio DSP that runs the ASP itself: the driver of the DSP's own sound
+// card, which tells that there is one, its other driver and the mixer settings. Like the rest of the inventory it does
+// not come from a release. A firmware without that driver keeps the inventory it had.
+var dspFrontEnd = []string{"vendor/lib/modules/voice_dsp_card.ko", "vendor/lib/modules/acs_audio_client.ko", "vendor/etc/mixer_paths.xml"}
 
 var vndkDirectoryPattern = regexp.MustCompile(`vndk-([0-9]+)`)
 

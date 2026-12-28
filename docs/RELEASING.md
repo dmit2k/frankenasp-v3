@@ -104,6 +104,19 @@ The universal packager accepts **one platform codename at a time** plus an alrea
 --data assets/factory-config-transform.json=lib/rootfs/factory/factory-config-transform.json:platforms/crown/factory-config-transform.json
 ```
 
+### Capture runtimes
+
+Where the factory ASP runs on an audio DSP (Laser), the release is a **capture runtime**: one native program, a TECHO5 capture provider, instead of a launcher and a Bionic child. Its contract has `runtime.capture_files` in place of `runtime.library_search`: the factory files the program loads, each with its `path` in the firmware, `sha256` and `install_to`. The packager then takes `--capture PROGRAM` and no `--launcher`, `--child` or `--data`:
+
+```sh
+./asp-release --platform laser --version VERSION \
+  --contract ./platforms/laser/release-contract.json \
+  --installer ./asp-installer-armv7 --license ./LICENSE \
+  --capture ./external-capture --out-dir ./RELEASE-OUTPUT
+```
+
+It is the same V4 schema with one more role, `capture`. Releases for the other platforms are packed as before, byte for byte. Tools older than this refuse a capture release.
+
 The V4 schema is `ASP1-ASSETS-V4`, with exact `schema`, `platform`, `version`, `cache_schema` (`ASP1-EXTRACTED-CACHE-V2`), `arch` (`arm32`), `runtime.vendor_modes`, `runtime.library_search` and full `files` inventory. Each file has a role, canonical source path, positive byte size and SHA-256; runtime files also have a fixed/allowed installation destination. The entire release archive, including each file, filename, root, manifest and compressed tar framing, is revalidated by the **same parser** used by installer/extractor.
 
 **Legacy V3 compatibility is mandatory:** preserve existing Athena/Rook `ASP1-ASSETS-V3` archives and their exact file sets, mandatory Athena V1 channel map, bundled-only Rook, original vendor/library policy and previously validated factory caches. Unknown V3 codenames lack a complete self-describing contract and are rejected; valid V4 codenames are not restricted by that legacy inventory. Invalid V4 must not fall back to V3.

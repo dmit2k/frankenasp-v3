@@ -215,10 +215,6 @@ func run() error {
 	if *vendorMode != "auto" && *vendorMode != "bundled" && *vendorMode != "live" {
 		return errors.New("--vendor-mode must be auto|bundled|live")
 	}
-	var child []byte
-	if cmd != "inspect" {
-		child = assetPlan.Files["assets/asp1-child"]
-	}
 	if mutating && os.Geteuid() != 0 {
 		return errors.New("install/update require root")
 	}
@@ -255,7 +251,7 @@ func run() error {
 	}
 	collectedItems := extraction.Items
 	if cmd != "inspect" {
-		if e := asp.ValidateHelperRuntimeForPaths(child, collectedItems, assetPlan.Runtime.LibrarySearch); e != nil {
+		if e := asp.ValidateFactoryRuntime(assetPlan.Runtime, assetPlan.Files, collectedItems); e != nil {
 			return e
 		}
 	}
@@ -307,7 +303,7 @@ func run() error {
 				mode = m
 			}
 		}
-		miccal, er := discoverMiccal()
+		miccal, er := planMiccal(assetPlan)
 		if er != nil {
 			return er
 		}

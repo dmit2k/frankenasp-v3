@@ -57,6 +57,8 @@ func printInspection(w io.Writer, result map[string]any) {
 	printFactorySummary(w, result)
 }
 
+const captureNext = "Next: select External in TECHO5, then restart the Echo. The DSP gets the microphones only at a start."
+
 func printInstallResult(w io.Writer, result map[string]any) {
 	details := mapField(result["result"])
 	action := stringField(details, "action")
@@ -77,6 +79,9 @@ func printInstallResult(w io.Writer, result map[string]any) {
 	fmt.Fprintln(w, "Runtime: "+textField(current, "path"))
 	fmt.Fprintln(w, "FrankenASP revision: "+textField(current, "release_revision"))
 	fmt.Fprintln(w, "Vendor source: "+textField(result, "vendor_mode"))
+	if boolField(details, "changed") && boolField(details, "capture") {
+		fmt.Fprintln(w, captureNext)
+	}
 	if backup, ok := details["backup"].(string); ok && backup != "" {
 		fmt.Fprintln(w, "Backup archive: "+backup)
 	}
@@ -106,6 +111,9 @@ func printMutation(w io.Writer, action string, result map[string]any) {
 	case "rollback":
 		fmt.Fprintln(w, "Runtime directory: "+textField(mapField(result["current"]), "path"))
 		fmt.Fprintln(w, "Active FrankenASP revision: "+textField(mapField(result["current"]), "release_revision"))
+		if boolField(result, "capture") {
+			fmt.Fprintln(w, captureNext)
+		}
 		if name, ok := result["saved_replaced_generation"].(string); ok {
 			fmt.Fprintln(w, "Replaced generation saved as: "+name)
 		}
